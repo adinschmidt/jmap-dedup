@@ -1,0 +1,17 @@
+[package]
+name = "jmap-dedup"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.100"
+clap = { version = "4.5.50", features = ["derive", "env"] }
+directories = "6.0.0"
+dotenv = { version = "0.15.0" }
+futures = "0.3.31"
+indicatif = { version = "0.18.1", features = ["tokio"] }
+jmap-client = "0.4.0"
+ron = "0.11.0"
+tokio = { version = "1.48.0", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
