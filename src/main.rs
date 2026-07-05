@@ -42,6 +42,10 @@ struct Args {
     #[arg(long)]
     sync_only: bool,
 
+    /// Only act on the first N duplicate groups (largest first)
+    #[arg(long)]
+    limit: Option<usize>,
+
     /// Data directory
     #[arg(long)]
     data_dir: Option<PathBuf>,
@@ -383,14 +387,23 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
-    // Within each group keep the earliest-received copy (the original);
-    // everything after it is redundant.
+    // Within each group pick the original as the keeper; everything after it
+    // is redundant. Prefer copies the server hasn't marked $imported (Fastmail
+    // preserves receivedAt on import, so received time alone can't tell an
+    // import from its original), then the earliest-received copy.
+    let is_imported = |i: &usize| metas[*i].keywords.iter().any(|k| k == "$imported");
     let mut dup_groups: Vec<Vec<usize>> = groups
         .into_values()
         .filter(|members| members.len() > 1)
         .collect();
     for members in &mut dup_groups {
-        members.sort_by_key(|&i| (metas[i].received_at.unwrap_or(i64::MAX), metas[i].id.clone()));
+        members.sort_by_key(|i| {
+            (
+                is_imported(i),
+                metas[*i].received_at.unwrap_or(i64::MAX),
+                metas[*i].id.clone(),
+            )
+        });
     }
 
     // Leave a group alone if any redundant copy sits in a mailbox we can't
@@ -514,10 +527,28 @@ async fn main() -> anyhow::Result<()> {
 
     let trash_id = trash_id.context("No Trash mailbox found; refusing to remove duplicates")?;
 
+    let act_groups: &[Vec<usize>] = match args.limit {
+        Some(n) => {
+            let n = n.min(dup_groups.len());
+            info!(
+                "Limiting to the first {} of {} duplicate groups",
+                n,
+                dup_groups.len()
+            );
+            &dup_groups[..n]
+        }
+        None => &dup_groups,
+    };
+    let act_copies: usize = act_groups.iter().map(|members| members.len() - 1).sum();
+    let act_bytes: u64 = act_groups
+        .iter()
+        .map(|members| group_dup_bytes(members))
+        .sum();
+
     // Build the updates: merge every copy's mailboxes and keywords onto the
     // keeper, then move the redundant copies to Trash (never destroy).
     let mut updates: Vec<EmailUpdate> = Vec::new();
-    for members in &dup_groups {
+    for members in act_groups {
         let keeper = &metas[members[0]];
         let mut merged_mailboxes: BTreeSet<&str> = members
             .iter()
@@ -525,10 +556,14 @@ async fn main() -> anyhow::Result<()> {
             .filter(|id| *id != trash_id)
             .collect();
         merged_mailboxes.extend(keeper.mailbox_ids.iter().map(String::as_str));
-        let merged_keywords: BTreeSet<&str> = members
+        // Merge keywords, but never let the keeper *gain* $imported from a
+        // trashed copy (it keeps its own if it already has it).
+        let mut merged_keywords: BTreeSet<&str> = members
             .iter()
             .flat_map(|&i| metas[i].keywords.iter().map(String::as_str))
+            .filter(|k| *k != "$imported")
             .collect();
+        merged_keywords.extend(keeper.keywords.iter().map(String::as_str));
 
         let keeper_mailboxes: BTreeSet<&str> =
             keeper.mailbox_ids.iter().map(String::as_str).collect();
@@ -585,9 +620,9 @@ async fn main() -> anyhow::Result<()> {
     if failed.is_empty() {
         info!(
             "Moved {} redundant copies to Trash across {} groups, reclaiming {}",
-            dup_copies,
-            dup_groups.len(),
-            fmt_mb(dup_bytes)
+            act_copies,
+            act_groups.len(),
+            fmt_mb(act_bytes)
         );
     } else {
         warn!(
