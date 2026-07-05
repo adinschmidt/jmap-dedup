@@ -1,37 +1,6 @@
-use anyhow::Context;
-use anyhow::Error;
-use anyhow::Result;
-use clap::builder::*;
-use clap::*;
-use directories::BaseDirs;
-use directories::ProjectDirs;
-use futures::lock::Mutex;
-use futures::stream::{self, StreamExt};
-use jmap_client::client::Client;
-use jmap_client::core::query::QueryResponse;
-use jmap_client::core::response::MethodResponse;
-use jmap_client::core::response::TaggedMethodResponse;
-use jmap_client::core::session::Session;
-use jmap_client::email::Property;
-use jmap_client::email::query::Filter;
-use jmap_client::mailbox::MailboxRights;
-use jmap_client::*;
-use jmap_client::{
-    email::query::{Comparator, Filter as EmailFilter},
-    mailbox::{Property as MailboxProperty, Role},
-};
-use std::collections::HashSet;
-use std::dbg;
-use std::env;
+use clap::ValueEnum;
+use clap::builder::PossibleValue;
 use std::fmt::Display;
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
-use tracing::{debug, error, info};
-use tracing_subscriber::EnvFilter;
-use tracing_subscriber::field::debug;
-use tracing_subscriber::layer::SubscriberExt;
-use tracing_subscriber::util::SubscriberInitExt;
 
 #[derive(Clone, Copy, Debug)]
 pub struct JmapService {
